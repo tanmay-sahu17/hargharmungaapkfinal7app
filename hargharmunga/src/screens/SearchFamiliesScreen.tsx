@@ -7,6 +7,7 @@ import { API_BASE_URL } from '../utils/api';
 import * as FileSystem from 'expo-file-system';
 import * as MediaLibrary from 'expo-media-library';
 import * as Sharing from 'expo-sharing';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // Extend FamilyData to include all details needed for the popup
 // These fields are expected from the /families/user/{userId} endpoint
@@ -44,13 +45,28 @@ interface FamilyData {
   plantDistributed: boolean;
   plant_photo?: string; // Add photo URL to display in list
   pledge_photo?: string; // Add pledge photo URL
+  totalImagesYet?: number; // Add totalImagesYet field for stats
+  aanganwadi_id?: string; // Add aanganwadi_id field from backend
 }
 
 
 const apiService = {
-  searchFamilies: async (query: string, signal?: AbortSignal): Promise<FamilyData[]> => {
-    // Use backend's /search endpoint
-    let url = `${API_BASE_URL}/search?query=${encodeURIComponent(query)}`;
+  searchFamilies: async (query: string, anganwadiCode?: string): Promise<FamilyData[]> => {
+    // Use backend's /search-mobile endpoint with anganwadi filtering
+    let url = `${API_BASE_URL}/search-mobile`;
+    const params: string[] = [];
+    
+    if (query) {
+      params.push(`query=${encodeURIComponent(query)}`);
+    }
+    
+    if (anganwadiCode) {
+      params.push(`aanganwadi_id=${encodeURIComponent(anganwadiCode)}`);
+    }
+    
+    if (params.length > 0) {
+      url += '?' + params.join('&');
+    }
 
     console.log("FETCHING URL:", url);
 
@@ -60,8 +76,7 @@ const apiService = {
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json'
-        },
-        signal 
+        }
       });
       
       if (!response.ok) {
@@ -73,12 +88,8 @@ const apiService = {
       console.log("RECEIVED DATA:", data);
       return data as FamilyData[];
     } catch (error: any) {
-      if (error.name === 'AbortError') {
-        console.log('Fetch aborted');
-      } else {
-        console.error('ERROR FETCHING SEARCH RESULTS:', error);
-        console.log('⚠️ API error, showing empty results:', error.message);
-      }
+      console.error('ERROR FETCHING SEARCH RESULTS:', error);
+      console.log('⚠️ API error, showing empty results:', error.message);
       return [];
     }
   },
@@ -152,6 +163,7 @@ export default function SearchFamiliesScreen({ navigation }: SearchFamiliesScree
   const [detailsLoading, setDetailsLoading] = useState(false); // New loading state for modal
   const [photoCache, setPhotoCache] = useState<{[key: string]: {plant_photo: string | null, pledge_photo: string | null}}>({}); // Cache for photos with timestamp
   const [photoRefreshTrigger, setPhotoRefreshTrigger] = useState(0); // Force photo refresh
+  const [userAnganwadiCode, setUserAnganwadiCode] = useState<string>(''); // User's anganwadi code for filtering
   
   // Photo gallery states
   const [photoModalVisible, setPhotoModalVisible] = useState(false);
@@ -311,33 +323,54 @@ export default function SearchFamiliesScreen({ navigation }: SearchFamiliesScree
   // Load initial data on mount
   useEffect(() => {
     console.log('🚀 SearchFamilies screen mounted, loading initial data...');
-    const abortController = new AbortController();
     
-    // Always try to fetch from backend API
-    fetchFamilies('', abortController.signal); // Load all families initially
+    // First get user's anganwadi code
+    const getUserAnganwadiCode = async () => {
+      try {
+        const userInfo = await AsyncStorage.getItem('userInfo');
+        if (userInfo) {
+          const user = JSON.parse(userInfo);
+          const anganwadiId = user.aanganwadi_id || user.aanganwaadi_id || user.anganwadiId;
+          const anganwadiCode = String(anganwadiId) || '';
+          console.log('🆔 User anganwadi code for filtering:', anganwadiCode);
+          setUserAnganwadiCode(anganwadiCode);
+          return anganwadiCode;
+        }
+      } catch (error) {
+        console.error('Error getting user anganwadi code:', error);
+      }
+      return '';
+    };
     
-    return () => abortController.abort();
+    const initializeScreen = async () => {
+      const anganwadiCode = await getUserAnganwadiCode();
+      
+      // Load families with user's anganwadi filtering
+      fetchFamilies('');
+    };
+    
+    initializeScreen();
   }, []);
 
   // Add focus listener to refresh data when returning from photo upload
   useEffect(() => {
     const unsubscribe = navigation.addListener('focus', () => {
       console.log('👁️ Screen focused - refreshing data to show latest photos...');
-      const abortController = new AbortController();
       // Refresh data to show any new photos that were uploaded
-      fetchFamilies(searchQuery, abortController.signal);
+      fetchFamilies(searchQuery);
     });
 
     return unsubscribe;
   }, [navigation, searchQuery]);
 
-  const fetchFamilies = useCallback(async (query: string, signal: AbortSignal) => {
+  const fetchFamilies = useCallback(async (query: string) => {
     setLoading(true);
     try {
       console.log('🔍 Searching families for query:', query);
+      console.log('🏢 Using anganwadi code for filtering:', userAnganwadiCode);
       
-      // Try real API only - no fallback data
-      const data = await apiService.searchFamilies(query, signal);
+      // Try real API with anganwadi filtering
+      const data = await apiService.searchFamilies(query, userAnganwadiCode);
       console.log('✅ Real search data received:', data);
       
       // Fetch photos for all students (try /get_photo first, fallback to /families/user/<username> if missing)
@@ -458,21 +491,18 @@ export default function SearchFamiliesScreen({ navigation }: SearchFamiliesScree
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [userAnganwadiCode]);
 
   useEffect(() => {
-    const abortController = new AbortController();
-    const signal = abortController.signal;
     const DEBOUNCE_DELAY = 500;
     
     const handler = setTimeout(() => {
       // Always fetch data, even with empty query to show all families
-      fetchFamilies(searchQuery, signal);
+      fetchFamilies(searchQuery);
     }, DEBOUNCE_DELAY);
     
     return () => {
       clearTimeout(handler);
-      abortController.abort();
     };
   }, [fetchFamilies, searchQuery]);
 
@@ -589,8 +619,7 @@ export default function SearchFamiliesScreen({ navigation }: SearchFamiliesScree
         
         // Also refresh the family data to ensure consistency
         console.log('🔄 Refreshing family data after photo upload...');
-        const abortController = new AbortController();
-        fetchFamilies(searchQuery, abortController.signal);
+        fetchFamilies(searchQuery);
       }
     });
   }, [navigation, selectedFamilyDetails, searchQuery, fetchFamilies]);
@@ -632,8 +661,7 @@ export default function SearchFamiliesScreen({ navigation }: SearchFamiliesScree
           icon="refresh" 
           onPress={() => {
             console.log('🔄 Manual refresh triggered');
-            const abortController = new AbortController();
-            fetchFamilies(searchQuery, abortController.signal);
+            fetchFamilies(searchQuery);
           }} 
           color="#FFFFFF" 
         />

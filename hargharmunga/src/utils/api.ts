@@ -434,7 +434,7 @@ class ApiService {
   // Add missing methods for AnganwadiDashboard
   async searchFamilies(query: string = '', anganwadiCode?: string): Promise<FamilyData[]> {
     try {
-      let endpoint = '/search';
+      let endpoint = '/search-mobile';
       const params: string[] = [];
       
       if (query) {
@@ -442,14 +442,14 @@ class ApiService {
       }
       
       if (anganwadiCode) {
-        params.push(`anganwadi_code=${encodeURIComponent(anganwadiCode)}`);
+        params.push(`aanganwadi_id=${encodeURIComponent(anganwadiCode)}`);
       }
       
       if (params.length > 0) {
         endpoint += '?' + params.join('&');
       }
       
-      console.log('🔍 Fetching families from:', endpoint);
+      console.log('🔍 Fetching families from mobile endpoint:', endpoint);
       return this.makeRequest<FamilyData[]>(endpoint);
     } catch (error) {
       console.error('Error in searchFamilies:', error);
