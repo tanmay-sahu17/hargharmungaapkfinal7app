@@ -1,10 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'; 
 
 //export const API_BASE_URL = 'https://grx6djfl-5001.inc1.devtunnels.ms'; 
-// export const API_BASE_URL = 'http://165.22.208.62:5000/';
+// Production server
+export const API_BASE_URL = 'http://165.22.208.62:5001/';
 // For Android emulator, try these in order:
 // export const API_BASE_URL = 'http://10.0.2.2:5001/';
-export const API_BASE_URL = 'http://10.184.133.160:5001/';
+// Development server (same network)
+// export const API_BASE_URL = 'http://192.168.1.8:5001/';
 export interface LoginResponse {
   success: boolean;
   message: string;
